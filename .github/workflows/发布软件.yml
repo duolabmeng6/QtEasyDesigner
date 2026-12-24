@@ -4,7 +4,7 @@ on:
   push: # 代码推送到main分支自动触发工作流
     branches:
       - main
-  workflow_dispatch: # 手动触发
+  workflow_dispatch: # 在非 main 分支上手动运行时只构建和测试，不改动正式发行版
 
 permissions:
   contents: read
@@ -17,10 +17,11 @@ jobs:
     name: 构建版本号和变更信息
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.create_version.outputs.tag_name }} # 版本号
+      version: ${{ steps.create_version.outputs.tag_name || github.sha }} # 非正式构建使用提交号
       body: ${{ steps.create_version.outputs.body }} # 版本变更内容
     steps:
       - uses: release-drafter/release-drafter@v5
+        if: github.ref == 'refs/heads/main'
         id: create_version
         with:
           config-name: release-drafter.yml # 配置文件在 .github/release-drafter.yml
@@ -29,7 +30,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: 查看变量
         run: |
-          echo ${{ format('version={0}', steps.create_version.outputs.tag_name ) }} 
+          echo ${{ format('version={0}', steps.create_version.outputs.tag_name || github.sha) }}
 
   jobs_window:
     needs: jobs_v # 等待 jobs_v 任务完成才执行
@@ -111,7 +112,7 @@ jobs:
       - name: 创建压缩包
         run: |
           cd ./dist
-          zip -r ./QtEasyDesigner_MacOS.zip ./QtEasyDesigner.app
+          ditto -c -k --keepParent ./QtEasyDesigner.app ./QtEasyDesigner_MacOS.zip
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
@@ -120,6 +121,7 @@ jobs:
 
 
   jobs4:
+    if: github.ref == 'refs/heads/main'
     permissions:
       contents: write
       actions: read
