@@ -30,7 +30,7 @@ from designer.components import APPEARANCE, GEOMETRY, LAYOUT, LIMITS, PAGED, Pro
 from designer.core.document import DesignError
 from designer.ui.icons import icon
 from designer.ui.theme import LIGHT
-from designer.ui.widgets import button, label, search
+from designer.ui.widgets import ChoiceBox, button, label, search
 
 ROLE = Qt.ItemDataRole.UserRole
 SPECIAL = {"color", "font", "file", "long"}
@@ -63,7 +63,7 @@ class ValueDelegate(QStyledItemDelegate):
             edit = QTimeEdit(parent)
             edit.setDisplayFormat("HH:mm:ss")
         elif spec.kind in ("choice", "event"):
-            edit = QComboBox(parent)
+            edit = ChoiceBox(parent)
             if spec.kind == "event":
                 edit.setEditable(True)
                 edit.addItems(["", *self.inspector.functions()])

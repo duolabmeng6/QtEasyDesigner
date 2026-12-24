@@ -1,4 +1,5 @@
 import argparse
+import os
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,8 @@ from PySide6.QtCore import QLibraryInfo, QLocale, QSettings, QTranslator
 from PySide6.QtWidgets import QApplication
 
 from designer.project.storage import Project
+from designer.runtime.python_env import default_python
+from designer.ui.icons import icon
 from designer.ui.main_window import MainWindow
 
 
@@ -34,6 +37,7 @@ def run(argv):
     options = arguments([] if smoke else argv)
     app = QApplication([sys.argv[0]])
     app.setApplicationName("QtEasyDesigner")
+    app.setWindowIcon(icon("logo"))
     translator = QTranslator(app)
     if translator.load(
         QLocale("zh_CN"), "qtbase", "_", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
@@ -46,10 +50,47 @@ def run(argv):
     return app.exec()
 
 
+PROBE = """import csv, decimal, sqlite3
+from app_登录窗口 import QApplication, MainWin
+app = QApplication([])
+window = MainWin()
+window.show()
+app.processEvents()
+window.ui.账号编辑框.setText('运行自检')
+assert window.ui.账号编辑框.text() == '运行自检'
+window.ui.登录按钮.click()
+window.close()
+with sqlite3.connect(':memory:') as db:
+    assert db.execute('SELECT 1').fetchone() == (1,)
+print('窗口启动成功', flush=True)
+"""
+
+
+def check_process(window, executable, entry):
+    """Smoke tests alone can block the GUI while the child is running."""
+    window.console.clear()
+    runner = window.runner
+    runner.start(executable, entry)
+    if runner.check.active:
+        runner.check.process.waitForFinished(20000)
+    process = runner.process
+    ok = (
+        process.waitForFinished(35000)
+        and not process.exitCode()
+        and runner.selected == executable
+        and "窗口启动成功" in window.console.toPlainText()
+    )
+    if not ok:
+        runner.stop()
+        print(window.console.toPlainText(), file=sys.stderr)
+    return ok
+
+
 def smoke_test(app):
-    """Exercise the real window, serializer and bundled qtefun without touching user files."""
+    """Verify a packaged designer can actually launch the project it generated."""
     with TemporaryDirectory(prefix="qted-test-") as folder:
-        root = Path(folder)
+        root = Path(folder) / "同步盘 体验"
+        root.mkdir()
         settings = QSettings(str(root / "settings.ini"), QSettings.Format.IniFormat)
         window = MainWindow(settings=settings)
         window.show()
@@ -59,11 +100,22 @@ def smoke_test(app):
             return 1
         project, doc = Project.open(path)
         if (
-            project.app.is_file()
-            and doc == window.session.doc
-            and (root / "qtefun/组件/主窗口.py").is_file()
+            not project.app.is_file()
+            or doc != window.session.doc
+            or not (root / "qtefun/组件/主窗口.py").is_file()
         ):
-            window.close()
-            print("app run success")
-            return 0
-        return 1
+            return 1
+        # Reproduce the old setting that mistakenly stored the design file as Python.
+        settings.setValue(window.python_key(), str(path))
+        check = root / "app_启动自检.py"
+        check.write_text(PROBE, encoding="utf-8")
+        if window.executable() != default_python() or not check_process(
+            window, window.executable(), check
+        ):
+            return 2
+        external = os.environ.get("QTED_TEST_PYTHON")
+        if external and not check_process(window, external, check):
+            return 3
+        window.close()
+        print("app run success")
+        return 0

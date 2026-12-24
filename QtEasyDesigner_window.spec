@@ -12,7 +12,8 @@ if not Path("qtefun/组件/主窗口.py").is_file():
 
 a = Analysis(
     ["QtEasyDesigner.py"],
-    datas=runtime_sources,
+    datas=[*runtime_sources, ("designer/ui/logo.svg", "designer/ui")],
+    hiddenimports=["sqlite3", "csv", "decimal", "calendar", "statistics", "json"],
     excludes=["pytest", "tkinter"],
 )
 pyz = PYZ(a.pure)

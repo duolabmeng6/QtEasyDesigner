@@ -1,5 +1,7 @@
 """Window chrome and shortcuts. All menu and toolbar invocations share actions."""
 
+import sys
+
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
@@ -105,6 +107,18 @@ def make_workspace(w):
         "inspector", "属性编辑器", "settings", AREA.RightDockWidgetArea, w.inspector, (250, 235)
     )
     output = dock("output", "运行输出", "terminal", AREA.BottomDockWidgetArea, w.console, (200, 100))
+    environment = QToolButton()
+    environment.setObjectName("plain")
+    environment.setText("修复环境")
+    environment.setToolTip("检测、配置或修复项目 Python 环境")
+    environment.clicked.connect(w.configure_python)
+    output.titleBarWidget().layout().insertWidget(3, environment)
+    if sys.platform == "darwin":
+        access = QToolButton()
+        access.setObjectName("plain")
+        access.setText("文件夹权限")
+        access.clicked.connect(w.configure_access)
+        output.titleBarWidget().layout().insertWidget(3, access)
     w.clear_button = button("清空输出", w.console.clear)
     output.titleBarWidget().layout().insertWidget(3, w.clear_button)
     w.splitDockWidget(tools, files, Qt.Orientation.Vertical)
@@ -173,11 +187,16 @@ def make_actions(w):
     action("back", "置于底层", lambda: w.order(False))
     action("cursor", "选择工具", w.cancel_tool, "cursor", "Esc")
     action("preview", "预览", w.preview, "preview", "F5")
-    action("run", "运行", w.run, "play", "Ctrl+F5")
+    run = action("run", "运行", w.run, "play", "Ctrl+F5")
+    run.setShortcuts([QKeySequence("Ctrl+F5"), QKeySequence("Ctrl+R")])
+    keys = " / ".join(key.toString(QKeySequence.SequenceFormat.NativeText) for key in run.shortcuts())
+    run.setToolTip("运行  " + keys)
     action("stop", "停止", w.runner.stop, "stop", "Shift+F5")
     action("editor", "PyCharm", w.open_editor, "code", "F4")
-    action("python", "项目解释器…", w.configure_python)
-    action("plugin", "PyCharm 插件与启动器…", w.configure_editor)
+    action("python", "Python 环境与修复…", w.configure_python)
+    if sys.platform == "darwin":
+        action("access", "项目文件夹权限…", w.configure_access)
+    action("plugin", "代码编辑器…", w.configure_editor)
     action(
         "grid", "显示网格", lambda checked: w.canvas_setting("show_grid", checked), "grid", check=True
     )
@@ -318,7 +337,10 @@ def make_menus(w):
     )
     fill(menu.addMenu("运行"), w, ["preview", "run", "stop", "-", "editor"])
     settings = menu.addMenu("设置")
-    fill(settings, w, ["python", "plugin", "-"])
+    fill(settings, w, ["python", "plugin"])
+    if sys.platform == "darwin":
+        settings.addAction(w.actions_by_key["access"])
+    settings.addSeparator()
     group = QActionGroup(settings)
     w.theme_entries = {}
     for key in ("浅色", "深色", "跟随系统"):

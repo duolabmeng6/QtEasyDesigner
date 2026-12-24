@@ -5,6 +5,11 @@ import sys
 
 
 def main():
+    # Explicit child mode only. Opening a design or using F5 never executes code.
+    if len(sys.argv) == 3 and sys.argv[1] == "--run-project":
+        from designer.runtime.embedded import run_entry
+
+        return run_entry(sys.argv[2])
     if "test" in sys.argv[1:]:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     if "--legacy" in sys.argv:

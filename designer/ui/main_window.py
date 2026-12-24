@@ -2,6 +2,7 @@
 
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtGui import QCursor, QTextCursor
@@ -23,9 +24,12 @@ from designer.core.session import Session
 from designer.project.assets import resolve_assets
 from designer.project.serialization import upgraded
 from designer.project.storage import InterruptedSave, Project, design_path, recover
+from designer.runtime.editors import PYCHARM, VSCODE, find_editor
 from designer.runtime.integration import Editor, Runner, interpreter
+from designer.runtime.python_env import BUILTIN, default_python, display_name, python_issue
 from designer.ui import chrome, dialogs
 from designer.ui.icons import icon
+from designer.ui.python_dialog import PythonDialog
 from designer.ui.theme import stylesheet, theme_for
 from designer.ui.widgets import button
 
@@ -37,6 +41,18 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.settings = settings or QSettings("QtEasyDesigner", "Designer2")
         self.port = self.settings.value("port", 0, int) if port is None else port
+        self.editor_kind = self.settings.value("editorKind", "")
+        if port or self.editor_kind not in (PYCHARM, VSCODE):
+            self.editor_kind = PYCHARM
+            if (
+                not self.port
+                and not self.settings.value("editor")
+                and not find_editor(PYCHARM)
+                and find_editor(VSCODE)
+            ):
+                self.editor_kind = VSCODE
+        self._temporary = None
+        self._run_settings = None
         self.clipboard = []
         self.trusted = set()
         self.previews = []
@@ -51,6 +67,7 @@ class MainWindow(QMainWindow):
         self._refresh.timeout.connect(self.update_panels)
         chrome.make_workspace(self)
         chrome.make_actions(self)
+        self.refresh_editor()
         chrome.make_menus(self)
         chrome.make_toolbar(self)
         chrome.make_status(self)
@@ -87,6 +104,10 @@ class MainWindow(QMainWindow):
         )
         self.runner.output.connect(self.append_output)
         self.runner.running.connect(self.running)
+        self.runner.recovered.connect(self.recovered)
+        self.runner.environment_error.connect(
+            lambda: self.notify("请查看运行输出，或点击「修复环境」。")
+        )
         self.editor.status.connect(self.notify)
         self.editor.fallback.connect(lambda path, line: dialogs.editor_fallback(self, path, line))
 
@@ -107,7 +128,17 @@ class MainWindow(QMainWindow):
             return callback()
         except (DesignError, OSError, UnicodeError, ValueError) as exc:
             self.notify(str(exc))
-            QMessageBox.warning(self, "未完成操作", str(exc))
+            if dialogs.access_denied(exc):
+                path = (
+                    Path(exc.filename)
+                    if exc.filename
+                    else (self.canvas.directory if self.page else Path.home())
+                )
+                directory = path.parent if path.suffix in (".py", ".json", ".lock") else path
+                if dialogs.folder_access(self, directory, str(exc)):
+                    self.notify("目录已可访问，请重试刚才的操作。")
+            else:
+                QMessageBox.warning(self, "未完成操作", str(exc))
             return False
 
     def notify(self, message):
@@ -186,7 +217,7 @@ class MainWindow(QMainWindow):
                 self.tabs.setCurrentIndex(i)
                 return page
         try:
-            project, doc = Project.open(path)
+            opened = dialogs.project_access(self, path.parent, lambda: Project.open(path))
         except InterruptedSave as exc:
             if (
                 QMessageBox.question(self, "恢复工程", str(exc), BUTTON.Yes | BUTTON.No, BUTTON.No)
@@ -194,7 +225,10 @@ class MainWindow(QMainWindow):
             ):
                 return
             recover(path)
-            project, doc = Project.open(path)
+            opened = dialogs.project_access(self, path.parent, lambda: Project.open(path))
+        if opened is None:
+            return
+        project, doc = opened
         page = self.add_page(doc, project)
         self.remember(path)
         self.notify(f"已打开 {path.name}  ·  {'兼容模式' if doc.version == 1 else doc.mode + '模式'}")
@@ -274,11 +308,19 @@ class MainWindow(QMainWindow):
         if upgrade and page.project and path == page.project.path:
             raise DesignError("请为升级后的工程选择新名称，原文件将保留。")
         doc = upgraded(page.session.doc) if upgrade else page.session.doc
-        plan = Project.plan(doc, path, page.project)
+        plan = dialogs.project_access(
+            self, path.parent, lambda: Project.plan(doc, path, page.project), write=True
+        )
+        if plan is None:
+            return False
         if plan.notices and not dialogs.confirm_diff(self, plan):
             self.notify("已取消保存，未写入文件。")
             return False
-        project = plan.commit(confirmed=True)
+        project = dialogs.project_access(
+            self, path.parent, lambda: plan.commit(confirmed=True), write=True
+        )
+        if project is None:
+            return False
         page.project = project
         page.canvas.directory = path.parent
         if page.python_override:
@@ -389,12 +431,17 @@ class MainWindow(QMainWindow):
         self.coords.setText(text + "     ")
         self.zoom_value.setText(f"{int(self.canvas.zoom * 100)}%")
         exe = self.executable()
-        self.python.setText(
-            "Python " + sys.version.split()[0]
-            if exe == sys.executable
-            else Path(exe).name or "选择解释器"
+        configured = self.configured_python()
+        title = (
+            display_name(exe)
+            if exe == BUILTIN
+            else ("Python " + sys.version.split()[0] if exe == sys.executable else Path(exe).name)
         )
-        self.python.setToolTip(exe or "选择项目 Python 解释器")
+        self.python.setText(title)
+        tip = display_name(exe)
+        if configured and exe != configured:
+            tip = f"{python_issue(configured)}\n运行时将自动使用 {tip}。"
+        self.python.setToolTip(tip + "\n点击检测、更换或修复 Python 环境")
 
     def choose_tool(self, qt):
         self.canvas.set_tool(qt)
@@ -526,62 +573,134 @@ class MainWindow(QMainWindow):
             self.session.bind(i, event, name)
         self.open_editor(name)
 
+    def refresh_editor(self):
+        action = self.actions_by_key["editor"]
+        action.setText(self.editor_kind)
+        action.setToolTip(f"在 {self.editor_kind} 打开业务代码  F4")
+
+    def editor_command(self):
+        return self.settings.value("vscode" if self.editor_kind == VSCODE else "editor", "")
+
     def open_editor(self, name=""):
         # F4 must also work when the file contains incomplete Python syntax.
         if (name or not self.page.project or not self.page.project.app.exists()) and not self.save():
             return
         self.editor.open(
-            self.page.project, name, port=self.port, command=self.settings.value("editor", "")
+            self.page.project,
+            name,
+            port=self.port,
+            command=self.editor_command(),
+            kind=self.editor_kind,
         )
 
     def configure_editor(self):
-        dialogs.editor_settings(self)
+        return dialogs.editor_settings(self)
 
-    def python_key(self):
-        return "interpreters/" + str(self.canvas.directory).replace("\\", "/").strip("/")
+    def configure_access(self):
+        dialogs.folder_access(self, self.canvas.directory if self.page.project else Path.home())
+
+    def python_key(self, directory=None):
+        return "interpreters/" + str(directory or self.canvas.directory).replace("\\", "/").strip("/")
+
+    def configured_python(self):
+        if not self.page.project:
+            return self.page.python_override
+        path = self.settings.value(self.python_key(), "")
+        return path if isinstance(path, str) else ""
 
     def executable(self):
-        configured = self.page.python_override or self.settings.value(self.python_key(), "")
-        return interpreter(self.canvas.directory, configured)
+        if not self.page.project and not self.page.python_override:
+            return default_python()
+        return interpreter(self.canvas.directory, self.configured_python())
 
     def configure_python(self):
-        path, _ = QFileDialog.getOpenFileName(self, "选择 Python 解释器", self.executable())
-        if path:
-            if self.page.project:
-                self.settings.setValue(self.python_key(), path)
-            else:
-                self.page.python_override = path
-            self.update_status()
-        return bool(path)
+        dialog = PythonDialog(self)
+        accepted = dialog.exec()
+        dialog.deleteLater()
+        if not accepted:
+            return False
+        if self.page.project:
+            self.settings.setValue(self.python_key(), dialog.executable)
+        else:
+            self.page.python_override = dialog.executable
+        self.update_status()
+        self.notify("运行环境已就绪  ·  " + dialog.info.summary)
+        return True
+
+    def recovered(self, entry, executable):
+        # A check may finish after the user changed tabs or selected another interpreter.
+        if self._run_settings is not None:
+            key = self.python_key(entry.parent)
+            if self.settings.value(key, "") == self._run_settings:
+                self.settings.setValue(key, executable)
+        elif self._temporary and self._run_page.python_override == self._run_override:
+            self._run_page.python_override = executable
+        if self._run_settings is not None:
+            self.trusted.add((entry, executable))
+        self.update_status()
+        self.notify(f"{entry.name} 已自动切换到 {display_name(executable)}")
 
     def run(self):
-        if self.runner.active or not self.save():
+        if self.runner.active:
             return
-        entry = self.page.project.app
-        exe = self.executable()
-        if not exe or not Path(exe).is_file():
-            if not self.configure_python():
-                self.notify("未选择项目解释器，已取消运行。")
+        if self.page.project:
+            if not self.save():
                 return
-            exe = self.executable()
-        if (entry, exe) not in self.trusted:
+            entry = self.page.project.app
+        else:
+            if not self.inspector.finish_edit():
+                raise DesignError("当前属性输入无效，请修正后运行。")
+            # A new design has no user script. It can run before its first Save As.
+            self._temporary = TemporaryDirectory(prefix="qted-run-", ignore_cleanup_errors=True)
+            doc = self.session.doc
+            path = Path(self._temporary.name) / (doc.root.name + ".json")
+            try:
+                entry = Project.plan(doc, path).commit().app
+            except Exception:
+                self.cleanup_run()
+                raise
+        configured = self.configured_python()
+        exe = self.executable()
+        if (self.page.project or exe != default_python()) and (entry, exe) not in self.trusted:
             choice = QMessageBox.question(
                 self,
                 "运行项目",
-                f"运行将执行本地 Python 代码，请确认项目和解释器可信。\n\n{entry}\n{exe}",
+                f"运行将执行本地 Python 代码，请确认项目和解释器可信。\n\n{entry}\n{display_name(exe)}",
                 BUTTON.Yes | BUTTON.No,
                 BUTTON.No,
             )
             if choice != BUTTON.Yes:
+                self.cleanup_run()
                 return
-            self.trusted.add((entry, exe))
+            if self.page.project:
+                self.trusted.add((entry, exe))
+        self._run_settings = configured if self.page.project else None
+        self._run_page = self.page
+        self._run_override = self.page.python_override
         self.docks["output"].show()
         self.docks["output"].raise_()
-        self.runner.start(exe, entry)
+        if self._temporary:
+            self.append_output("临时运行 · 停止后清理临时文件，按保存可创建工程。\n")
+        if configured and configured != exe:
+            self.append_output(f"{python_issue(configured)}\n已自动切换到 {display_name(exe)}。\n")
+            self.recovered(entry, exe)
+        try:
+            self.runner.start(exe, entry)
+        except Exception:
+            self.cleanup_run()
+            raise
+
+    def cleanup_run(self):
+        if self._temporary:
+            self._temporary.cleanup()
+            self._temporary = None
+        self._run_page = None
 
     def running(self, running):
         self.actions_by_key["run"].setVisible(not running)
         self.actions_by_key["stop"].setVisible(running)
+        if not running:
+            self.cleanup_run()
 
     def append_output(self, text):
         self.console.moveCursor(QTextCursor.MoveOperation.End)
@@ -618,13 +737,13 @@ class MainWindow(QMainWindow):
             "在组件箱双击或拖入控件，单击后可在画布上拉出指定尺寸。\n"
             "按 Ctrl / ⌘ 多选，方向键微调，Shift 加速，Alt 暂停吸附。\n"
             "按空格拖动平移，Ctrl / ⌘ + 滚轮缩放，Ctrl / ⌘ + 0 适应画布。\n"
-            "双击组件创建或跳转事件，F2 编辑标题，F4 打开 PyCharm。\n"
-            "F5 仅预览，Ctrl / ⌘ + F5 运行项目。Shift + F5 停止。\n"
+            "双击组件创建或跳转事件，F2 编辑标题，F4 打开 PyCharm 或 VS Code。\n"
+            "F5 仅预览，Ctrl / ⌘ + R 或 Ctrl / ⌘ + F5 运行。Shift + F5 停止。\n"
             "组件树中的眼睛只影响画布，程序显示请修改「可视」。\n"
             "旧版工程使用「文件 → 另存为新版工程」保留原件。",
         )
 
     def about(self):
         QMessageBox.about(
-            self, "关于 QtEasyDesigner", "QtEasyDesigner 2.0 开发版\n中文 PySide6 可视化窗口设计器"
+            self, "关于 QtEasyDesigner", "QtEasyDesigner 2.0 Alpha 3\n中文 PySide6 可视化窗口设计器"
         )

@@ -1,6 +1,7 @@
 """Crisp 24-unit line drawings. No icon fonts or network resources required."""
 
 from functools import lru_cache
+from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
@@ -72,22 +73,19 @@ PATHS = {
     "warning": "M12 3 2 21h20zM12 10v4m0 3v.2",
     "ok": "M4 12l5 5L20 6",
 }
-LOGO = """<rect x="1" y="1" width="22" height="22" rx="6" fill="#3069EE"/>
-<path d="M6 7h12v9H6zM6 10h12" stroke="white" stroke-width="1.55" fill="none" />
-<path d="M12 12l8 4-4 1-1 4z" fill="#ffffff" stroke="#3069EE" stroke-linejoin="round"/>"""
 
 
 @lru_cache(maxsize=400)
 def icon(name, color="#475569", filled=False):
     if name == "logo":
-        body = LOGO
+        svg = Path(__file__).with_name("logo.svg").read_text(encoding="utf-8")
     else:
         fill = color if filled else "none"
         body = f'<path d="{PATHS[name]}" fill="{fill}" stroke="{color}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>'
-    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">{body}</svg>'
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">{body}</svg>'
     renderer = QSvgRenderer(svg.encode())
     result = QIcon()
-    for size in (16, 20, 32, 48):
+    for size in (16, 24, 32, 48, 64, 128, 256) if name == "logo" else (16, 20, 32, 48):
         pixmap = QPixmap(size, size)
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)

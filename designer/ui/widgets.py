@@ -1,5 +1,6 @@
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QToolButton, QWidget
+from PySide6.QtGui import QPainter
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QLineEdit, QToolButton, QWidget
 
 from designer.ui.icons import icon
 
@@ -30,6 +31,17 @@ def search(placeholder):
     w.setMinimumHeight(31)
     w.addAction(icon("search", "#8492a7"), QLineEdit.ActionPosition.LeadingPosition)
     return w
+
+
+class ChoiceBox(QComboBox):
+    """Draw the chevron even on styles that drop it when QSS overrides the border."""
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        arrow = icon("down", self.palette().text().color().name())
+        arrow.paint(painter, self.width() - 20, (self.height() - 14) // 2, 14, 14)
+        painter.end()
 
 
 class DockTitle(QWidget):

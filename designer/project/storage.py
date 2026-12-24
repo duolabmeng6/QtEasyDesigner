@@ -1,5 +1,6 @@
 """Transactional saves for the small, fixed set of files belonging to one form."""
 
+import errno
 import json
 import os
 import shutil
@@ -39,11 +40,13 @@ def _names(path):
 
 
 def _read(path):
-    if path.is_symlink():
-        raise DesignError(f"为保护原文件，请直接打开实际文件：{path}")
-    if not path.exists():
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
         return None
-    if not path.is_file():
+    if stat.S_ISLNK(mode):
+        raise DesignError(f"为保护原文件，请直接打开实际文件：{path}")
+    if not stat.S_ISREG(mode):
         raise DesignError(f"目标不是文件：{path}")
     return path.read_bytes()
 
@@ -78,6 +81,10 @@ def _lock(path):
     lock = QLockFile(str(_directory(path, "lock")))
     lock.setStaleLockTime(0)
     if not lock.tryLock(0):
+        if lock.error() == QLockFile.LockError.PermissionError:
+            raise PermissionError(
+                errno.EACCES, "工程目录不可写，请检查文件夹权限或另存为。", str(path.parent)
+            )
         raise DesignError("文件被其他设计器锁定或所在目录不可写，请稍后重试或另存为。")
     return lock
 
@@ -282,7 +289,11 @@ class Project:
     def plan(doc: Document, path, previous=None):
         path = design_path(path)
         identifier(path.stem, "文件名")
-        if not path.parent.is_dir():
+        try:
+            is_dir = stat.S_ISDIR(path.parent.stat().st_mode)
+        except FileNotFoundError:
+            is_dir = False
+        if not is_dir:
             raise DesignError(f"目标目录不存在：{path.parent}")
         if _directory(path, "pending").exists():
             raise InterruptedSave("存在未完成的保存，请先重新打开原文件并恢复。")

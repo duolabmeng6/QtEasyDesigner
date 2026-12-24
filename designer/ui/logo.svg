@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2=".88">
+      <stop stop-color="#0169ff"/><stop offset=".48" stop-color="#043af0"/><stop offset="1" stop-color="#2c08de"/>
+    </linearGradient>
+    <linearGradient id="gleam" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#fff" stop-opacity=".38"/><stop offset=".18" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".86" stop-color="#031695" stop-opacity="0"/><stop offset="1" stop-color="#031695" stop-opacity=".45"/>
+    </linearGradient>
+    <linearGradient id="mint" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#67ffde"/><stop offset="1" stop-color="#16ecc1"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="124" height="124" rx="31" fill="url(#tile)"/>
+  <rect x="2.7" y="2.7" width="122.6" height="122.6" rx="30.3" fill="none" stroke="url(#gleam)" stroke-width="1.4"/>
+  <path fill="#fff" fill-rule="evenodd" d="M38 23H89A18 18 0 0 1 107 41V81Q107 88 101 93L95 86 99 83V48A5 5 0 0 0 94 43H33A5 5 0 0 0 28 48V84A9 9 0 0 0 37 93H75L77 98 83 93 90 102H38A18 18 0 0 1 20 84V41A18 18 0 0 1 38 23ZM32 33a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM44 33a4 4 0 1 0 8 0a4 4 0 1 0 -8 0Z"/>
+  <path fill="url(#mint)" stroke="url(#mint)" stroke-linejoin="round" stroke-width="1" d="M69 67L96 81 91.5 84.5 105 101 97 107 83.5 90 78 94Z"/>
+</svg>

@@ -96,6 +96,11 @@ def stylesheet(t):
     QToolButton#preview {{ border-color:{t.line}; padding:5px 10px; }}
     QToolButton#danger {{ color:{t.danger}; }}
     QWidget:disabled {{ color:{t.subtle}; }}
+    QLabel#heading {{ font-size:17px; font-weight:700; }}
+    QLabel#pythonResult {{ color:{t.muted}; background:{t.field}; border-radius:7px; padding:10px; }}
+    QLabel#pythonResult[state="ok"] {{ color:{t.success}; }}
+    QLabel#pythonResult[state="error"] {{ color:{t.danger}; }}
+    QPushButton#primary:disabled {{ background:{t.line}; color:{t.muted}; }}
     QLabel#brand {{ font-size:14px; font-weight:700; }}
     QLabel#title {{ font-size:13px; font-weight:600; }}
     QLabel#secondary, QLabel#footnote {{ color:{t.muted}; font-size:12px; }}
@@ -108,7 +113,8 @@ def stylesheet(t):
         background:{t.field}; border:1px solid {t.line}; border-radius:5px; padding:4px 6px;
     }}
     QLineEdit:focus,QComboBox:focus,QSpinBox:focus,QPlainTextEdit:focus {{ border-color:{t.accent}; }}
-    QComboBox::drop-down {{ width:19px; border:0; }}
+    QComboBox::drop-down {{ width:22px; border:0; }}
+    ChoiceBox::down-arrow {{ image:none; }}
     QAbstractItemView, QScrollArea {{ border:0; outline:0; background:{t.panel}; alternate-background-color:{t.chrome}; }}
     QAbstractItemView::item:hover {{ background:{t.hover}; }}
     QAbstractItemView::item:selected {{ background:{t.selected}; color:{t.accent}; }}

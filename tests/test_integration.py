@@ -1,3 +1,4 @@
+import os
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -49,7 +50,7 @@ def test_runner_args_and_stdout(tmp_path, qtbot):
     assert "退出代码 7" in output
 
 
-def test_editor_cli_fallback_uses_argument_list(legacy, qtbot, monkeypatch):
+def test_editor_cli_fallback_uses_argument_list(legacy, qtbot, monkeypatch, tmp_path):
     from PySide6.QtCore import QProcess
 
     project, _ = Project.open(legacy)
@@ -60,11 +61,13 @@ def test_editor_cli_fallback_uses_argument_list(legacy, qtbot, monkeypatch):
         return True, 1
 
     monkeypatch.setattr(QProcess, "startDetached", launch)
+    monkeypatch.setattr("designer.runtime.editors.find_editor", lambda kind: "")
+    program = str(tmp_path / "PyCharm IDE/charm")
     editor = Editor()
     line = project.application().location("按钮5被点击")[0]
     with qtbot.waitSignal(editor.status):
-        editor.open(project, "按钮5被点击", command="/PyCharm IDE/charm")
-    assert calls == [("/PyCharm IDE/charm", ["--line", str(line), str(project.app)])]
+        editor.open(project, "按钮5被点击", command=program)
+    assert calls == [(program, ["--line", str(line), str(project.app)])]
     with qtbot.waitSignal(editor.fallback) as signal:
         editor.open(project, "按钮5被点击")
     assert signal.args == [str(project.app), line]
@@ -77,10 +80,15 @@ def test_prefer_project_interpreter_and_manual_override(tmp_path, monkeypatch):
     from designer.runtime.integration import interpreter
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    assert interpreter(tmp_path) == ""
+    from designer.runtime.python_env import BUILTIN
+
+    assert interpreter(tmp_path) == BUILTIN
     project_python = tmp_path / ".venv/bin/python"
     project_python.parent.mkdir(parents=True)
     project_python.touch()
+    if os.name != "nt":
+        assert interpreter(tmp_path) == BUILTIN
+        project_python.chmod(0o700)
     assert interpreter(tmp_path) == str(project_python)
     assert interpreter(tmp_path, sys.executable) == sys.executable
     with pytest.raises(DesignError, match="找不到 Python"):
