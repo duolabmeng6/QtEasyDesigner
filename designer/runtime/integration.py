@@ -3,7 +3,7 @@
 import codecs
 import sys
 
-from PySide6.QtCore import QObject, QProcess, Signal
+from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 
 from designer.core.document import DesignError
 from designer.runtime.editors import Editor
@@ -43,6 +43,9 @@ class Runner(QObject):
         self.process.errorOccurred.connect(self.failure)
         self.check = EnvironmentTask(self)
         self.check.finished.connect(self.checked)
+        self.retry = QTimer(self)
+        self.retry.setSingleShot(True)
+        self.retry.timeout.connect(lambda: self.check.check(self.selected))
         self.last_output = ""
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.stopping = False
@@ -51,7 +54,11 @@ class Runner(QObject):
 
     @property
     def active(self):
-        return self.check.active or self.process.state() != QProcess.ProcessState.NotRunning
+        return (
+            self.retry.isActive()
+            or self.check.active
+            or self.process.state() != QProcess.ProcessState.NotRunning
+        )
 
     def start(self, executable, entry):
         if self.active:
@@ -78,8 +85,10 @@ class Runner(QObject):
         self.selected = fallback
         self.embedded = fallback == BUILTIN
         self.output.emit(f"{reason}\n已自动切换到 {display_name(fallback)}。\n")
+        # Qt still cleans up its pipes after emitting FailedToStart. Starting the
+        # same QProcess inside that signal can discard the second child's output.
+        self.retry.start(0)
         self.recovered.emit(self.entry, fallback)
-        self.check.check(fallback)
         return True
 
     def checked(self, info):
@@ -151,6 +160,11 @@ class Runner(QObject):
     def stop(self):
         if self.active:
             self.stopping = True
+            if self.retry.isActive():
+                self.retry.stop()
+                self.output.emit("\n程序已停止。\n")
+                self.running.emit(False)
+                return
             if self.check.active:
                 self.check.cancel()
                 return

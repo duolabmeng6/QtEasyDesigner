@@ -277,3 +277,36 @@ def test_embedded_child_mode_and_traceback(tmp_path):
     assert result.returncode == 1 and "内置运行" in result.stdout
     assert "RuntimeError: 业务错误" in result.stderr
     assert subprocess.run([*command, "错误.json"], check=False, timeout=15).returncode == 2
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX exec permissions")
+def test_permission_denied_after_successful_probe_recovers_once(tmp_path, qtbot):
+    # The executable is valid during detection but is no longer executable at launch.
+    executable = tmp_path / "python3"
+    executable.write_text("""#!/bin/sh
+chmod 600 "$0"
+echo 'QTED_PYTHON={"python":"3.15","qt":"6.12.1","error":""}'
+""")
+    executable.chmod(0o700)
+    entry = tmp_path / "app_登录窗口.py"
+    entry.write_text("with open('count', 'a') as f: f.write('1')\nprint('已恢复')", encoding="utf-8")
+    runner = Runner()
+    output = []
+    runner.output.connect(output.append)
+    with qtbot.waitSignal(runner.running, check_params_cb=lambda value: not value, timeout=10000):
+        runner.start(str(executable), entry)
+    log = "".join(output)
+    assert "解释器启动失败" in log and log.count("已自动切换") == 1
+    assert "已恢复" in log and "退出代码 0" in log
+    assert (tmp_path / "count").read_text() == "1" and not runner.active
+
+
+def test_stop_during_recovery_prevents_launch(tmp_path, qtbot):
+    runner = Runner()
+    runner.entry = tmp_path / "app_取消.py"
+    runner.selected = "invalid"
+    runner.entry.write_text("raise AssertionError('should never run')", encoding="utf-8")
+    runner.recovered.connect(lambda *_: runner.stop())
+    with qtbot.waitSignal(runner.running, check_params_cb=lambda flag: not flag, timeout=1000):
+        assert runner.recover("无法启动")
+    assert not runner.active and not runner.process.program()
