@@ -51,7 +51,7 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           python -m PyInstaller QtEasyDesigner_window.spec
-          python -c "import subprocess; subprocess.run(['./dist/QtEasyDesigner.exe', 'test'], check=True, timeout=90)"
+          python -c "import os, subprocess, sys; os.environ['QTED_TEST_PYTHON']=sys.executable; subprocess.run(['./dist/QtEasyDesigner.exe', 'test'], check=True, timeout=90)"
       - name: 构建并验证 Intel 和 Apple 芯片通用包
         if: runner.os == 'macOS'
         env:
@@ -66,7 +66,7 @@ jobs:
               lipo "$binary" -verify_arch x86_64 arm64
             fi
           done
-          python -c "import subprocess; subprocess.run(['./dist/QtEasyDesigner.app/Contents/MacOS/QtEasyDesigner', 'test'], check=True, timeout=90)"
+          python -c "import os, subprocess, sys; os.environ['QTED_TEST_PYTHON']=sys.executable; subprocess.run(['./dist/QtEasyDesigner.app/Contents/MacOS/QtEasyDesigner', 'test'], check=True, timeout=90)"
           ditto -c -k --keepParent "$app" "dist/${{ matrix.asset }}"
       - uses: actions/upload-artifact@v7
         with:
