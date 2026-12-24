@@ -491,3 +491,56 @@ assert w.城市.currentText() == "苏州"
     doc.version = 1
     with pytest.raises(DesignError, match="旧格式"):
         doc.validate()
+
+
+def test_ledger_widgets_match_preview_and_standalone(qapp, tmp_path):
+    from PySide6.QtCore import QDate
+    from PySide6.QtWidgets import QAbstractItemView, QHeaderView
+
+    from designer.core.presentation import render
+
+    doc = Document.new("收支", mode="原生")
+    table = Node.create(
+        "QTableWidget",
+        "明细",
+        表头="日期\n金额",
+        只读=True,
+        整行选择=True,
+        单选=True,
+        显示网格=False,
+        显示行号=False,
+        列宽模式="均分宽度",
+        交替行色=True,
+        行高=38,
+    )
+    day = Node.create("QDateEdit", "记账日期", 默认今天=True)
+    amount = Node.create("QDoubleSpinBox", "金额框", 前缀="¥ ", 后缀=" 元", 最大值=5000)
+    doc.root.children.extend([table, day, amount])
+    form, objects = render(doc.root, tmp_path)
+    t = objects[table.id]
+    assert t.editTriggers() == QAbstractItemView.EditTrigger.NoEditTriggers
+    assert t.selectionBehavior() == QAbstractItemView.SelectionBehavior.SelectRows
+    assert t.horizontalHeader().sectionResizeMode(0) == QHeaderView.ResizeMode.Stretch
+    assert t.verticalHeader().isHidden() and not t.showGrid()
+    assert objects[day.id].date() == QDate.currentDate()
+    assert objects[amount.id].prefix() == "¥ "
+    form.close()
+    Project.plan(doc, tmp_path / "收支.json").commit()
+    run(
+        tmp_path,
+        """from app_收支 import *
+from PySide6.QtCore import QDate
+from PySide6.QtWidgets import QAbstractItemView as V, QHeaderView
+app=QApplication([])
+w=MainWin()
+t=w.明细
+assert t.editTriggers()==V.EditTrigger.NoEditTriggers
+assert t.selectionBehavior()==V.SelectionBehavior.SelectRows
+assert t.selectionMode()==V.SelectionMode.SingleSelection
+assert t.horizontalHeader().sectionResizeMode(0)==QHeaderView.ResizeMode.Stretch
+assert t.verticalHeader().defaultSectionSize()==38 and t.verticalHeader().isHidden()
+assert not t.showGrid() and t.alternatingRowColors()
+assert w.记账日期.date()==QDate.currentDate()
+assert w.金额框.suffix()==' 元'
+""",
+    )

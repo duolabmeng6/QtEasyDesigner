@@ -83,11 +83,15 @@ def operations(n: Node):
             continue
         if value != "":
             yield spec.method, (value,)
+    if not p.get("显示微调按钮", True):
+        yield "setButtonSymbols", (QtValue("QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons"),)
     if p.get("密码模式"):
         yield "setEchoMode", (QtValue("QtWidgets.QLineEdit.EchoMode.Password"),)
     if p.get("快捷键"):
         yield "setKeySequence", (QtValue("QtGui.QKeySequence", (p["快捷键"],)),)
-    if "日期" in p:
+    if p.get("默认今天"):
+        yield "setDate", (QtValue("QtCore.QDate.currentDate", ()),)
+    elif "日期" in p:
         yield "setDate", (QtValue("QtCore.QDate", tuple(map(int, p["日期"].split("-")))),)
     if "时间" in p:
         yield "setTime", (QtValue("QtCore.QTime", tuple(map(int, p["时间"].split(":")))),)
@@ -109,6 +113,7 @@ def operations(n: Node):
             (columns,),
         )
     if "单元格" in p:
+        yield from table_operations(p)
         for row, line in enumerate(p["单元格"].splitlines()):
             for col, value in enumerate(line.split("\t")):
                 yield "setItem", (row, col, QtValue("QtWidgets.QTableWidgetItem", (value,)))
@@ -140,6 +145,33 @@ def operations(n: Node):
                 custom = ""
             style = f"{n.qt}#{n.name} {{ {style} }}\n"
         yield "setStyleSheet", (style + custom,)
+
+
+def table_operations(p):
+    view = "QtWidgets.QAbstractItemView."
+    if p["只读"]:
+        yield "setEditTriggers", (QtValue(view + "EditTrigger.NoEditTriggers"),)
+    if p["整行选择"]:
+        yield "setSelectionBehavior", (QtValue(view + "SelectionBehavior.SelectRows"),)
+    if p["单选"]:
+        yield "setSelectionMode", (QtValue(view + "SelectionMode.SingleSelection"),)
+    if p["交替行色"]:
+        yield "setAlternatingRowColors", (True,)
+    if not p["显示网格"]:
+        yield "setShowGrid", (False,)
+    if not p["显示行号"]:
+        yield "verticalHeader().setVisible", (False,)
+    if p["行高"]:
+        yield "verticalHeader().setDefaultSectionSize", (p["行高"],)
+    mode = p["列宽模式"]
+    if mode == "末列填满":
+        yield "horizontalHeader().setStretchLastSection", (True,)
+    elif mode in ("均分宽度", "适应内容"):
+        resize = "Stretch" if mode == "均分宽度" else "ResizeToContents"
+        yield (
+            "horizontalHeader().setSectionResizeMode",
+            (QtValue("QtWidgets.QHeaderView.ResizeMode." + resize),),
+        )
 
 
 LAYOUT_CLASSES = {
@@ -182,7 +214,12 @@ def render(root, directory=Path("."), *, design=False, hidden=frozenset()):
         if not node.spec.visual:
             return
         for method, args in operations(node):
-            getattr(widget, method)(*(resolve(value, directory) for value in args))
+            target = widget
+            if method.startswith("horizontalHeader()."):
+                target, method = widget.horizontalHeader(), method.removeprefix("horizontalHeader().")
+            elif method.startswith("verticalHeader()."):
+                target, method = widget.verticalHeader(), method.removeprefix("verticalHeader().")
+            getattr(target, method)(*(resolve(value, directory) for value in args))
         if node.props["字体"]:
             font = QtGui.QFont()
             if font.fromString(node.props["字体"]):

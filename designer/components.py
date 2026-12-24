@@ -296,6 +296,8 @@ for qt, name, icon in [
         "最大值": integer(100, "setMaximum", -1000000, 1000000),
         "数值": integer(50 if qt != "QSpinBox" else 0, "setValue", -1000000, 1000000),
     }
+    if qt == "QSpinBox":
+        fields["显示微调按钮"] = flag(default=True)
     if qt == "QSlider":
         fields["方向"] = choice("水平", "垂直")
     register(
@@ -364,6 +366,14 @@ register(
         {
             "表头": Property("名称\n内容", kind="long", description="每行一个列名。"),
             "行数": integer(3, "setRowCount", 0, 10000),
+            "只读": flag(),
+            "整行选择": flag(),
+            "单选": flag(),
+            "交替行色": flag(),
+            "显示行号": flag(default=True),
+            "显示网格": flag(default=True),
+            "列宽模式": choice("手动调整", "均分宽度", "适应内容", "末列填满"),
+            "行高": Property(0, kind="int", maximum=500, description="设为 0 使用系统默认行高。"),
             "单元格": Property("", kind="long", description="行之间换行，同一行用制表符分列。"),
         },
         {
@@ -402,6 +412,9 @@ register(
         (154, 32),
         {
             "小数位": integer(2, "setDecimals", 0, 6),
+            "显示微调按钮": flag(default=True),
+            "前缀": Property("", "setPrefix"),
+            "后缀": Property("", "setSuffix"),
             "最小值": Property(0.0, "setMinimum", "float", minimum=-1000000, maximum=1000000),
             "最大值": Property(100.0, "setMaximum", "float", minimum=-1000000, maximum=1000000),
             "数值": Property(0.0, "setValue", "float", minimum=-1000000, maximum=1000000),
@@ -419,6 +432,7 @@ register(
         (154, 32),
         {
             "日期": Property("2000-01-01", kind="date", description="日期格式 YYYY-MM-DD"),
+            "默认今天": Property(False, kind="bool", description="每次打开窗口时自动使用系统日期。"),
             "显示格式": Property("yyyy-MM-dd", "setDisplayFormat"),
             "弹出日历": flag("setCalendarPopup", True),
         },
