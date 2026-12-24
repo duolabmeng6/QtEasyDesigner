@@ -1,4 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
 from pathlib import Path
 
 runtime_sources = [
@@ -14,7 +15,16 @@ a = Analysis(
     excludes=["pytest", "tkinter"],
 )
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="QtEasyDesigner", console=False, upx=False)
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="QtEasyDesigner",
+    console=False,
+    upx=False,
+    target_arch=os.environ.get("QT_MACOS_ARCH") or None,
+)
 coll = COLLECT(exe, a.binaries, a.datas, name="QtEasyDesigner", upx=False)
 app = BUNDLE(
     coll,

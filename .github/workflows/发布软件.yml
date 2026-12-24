@@ -10,6 +10,10 @@ on:
         description: 可选，填写预发布草稿 ID。先上传 Windows、Linux、源码和示例，macOS 完成后补传到同版
         type: string
         required: false
+      macos_preview_tag:
+        description: 可选，仅在 preview 分支使用。为已公开的预发布标签补充 macOS 通用包，留空草稿 ID
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -38,6 +42,7 @@ jobs:
           echo ${{ format('version={0}', steps.create_version.outputs.tag_name || github.sha) }}
 
   jobs_window:
+    if: github.ref == 'refs/heads/main' || inputs.macos_preview_tag == ''
     needs: jobs_v # 等待 jobs_v 任务完成才执行
     name: 构建window软件
     timeout-minutes: 20
@@ -82,17 +87,33 @@ jobs:
   jobs_macos:
     needs: jobs_v
     name: 构建macos软件
-    runs-on: macos-latest
+    runs-on: ${{ startsWith(github.ref, 'refs/heads/preview/') && inputs.macos_preview_tag != '' && 'macos-26-intel' || 'macos-latest' }}
+    outputs:
+      source_sha: ${{ steps.target.outputs.source_sha }}
     env:
       version: ${{ needs.jobs_v.outputs.version }}
       body: ${{ needs.jobs_v.outputs.body }}
+      UNIVERSAL_TAG: ${{ startsWith(github.ref, 'refs/heads/preview/') && inputs.macos_preview_tag || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - name: 读入环境信息
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 核对版本和打包目标
+        id: target
         run: |
-          echo ${{ format('version {0}', env.version ) }}
+          set -euo pipefail
+          source_sha=$GITHUB_SHA
+          if [[ -n "$UNIVERSAL_TAG" ]]; then
+            [[ "$UNIVERSAL_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[A-Za-z0-9.-]+$ ]]
+            source_sha=$(git rev-parse "refs/tags/$UNIVERSAL_TAG^{commit}")
+            # Only the workflow and bundling options may differ from the release.
+            git diff --exit-code "$source_sha" HEAD -- . ':(exclude)QtEasyDesigner_mac.spec' ':(exclude).github/workflows/发布软件.yml'
+            echo "QT_MACOS_ARCH=universal2" >> "$GITHUB_ENV"
+            echo "version=$source_sha" >> "$GITHUB_ENV"
+          fi
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
       - name: 编译环境设置 Python 3.15
         uses: actions/setup-python@v6
         with:
@@ -110,6 +131,17 @@ jobs:
         run: |
           python run_write_version.py
           pyinstaller QtEasyDesigner_mac.spec
+      - name: 检查通用包中每个原生程序和动态库的架构
+        if: env.UNIVERSAL_TAG != ''
+        run: |
+          set -euo pipefail
+          app=./dist/QtEasyDesigner.app
+          lipo "$app/Contents/MacOS/QtEasyDesigner" -verify_arch x86_64 arm64
+          find "$app" -type f -print0 | while IFS= read -r -d '' binary; do
+            if [[ $(file -b "$binary") == Mach-O* ]]; then
+              lipo "$binary" -verify_arch x86_64 arm64
+            fi
+          done
       - name: 测试运行情况
         env:
           QT_QPA_PLATFORM: offscreen
@@ -126,7 +158,7 @@ jobs:
 
 
   preview_linux:
-    if: startsWith(github.ref, 'refs/heads/preview/') && inputs.preview_draft != ''
+    if: startsWith(github.ref, 'refs/heads/preview/') && inputs.preview_draft != '' && inputs.macos_preview_tag == ''
     name: 构建 Linux 程序、源码和示例
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -194,7 +226,10 @@ jobs:
   # Apple runners can queue for a long time. A late build may append only to
   # the matching prerelease, never replace an asset or change release status.
   preview_macos_asset:
-    if: startsWith(github.ref, 'refs/heads/preview/') && inputs.preview_draft != ''
+    if: >-
+      !cancelled() && startsWith(github.ref, 'refs/heads/preview/') &&
+      needs.jobs_macos.result == 'success' &&
+      (needs.preview_assets.result == 'success' || (inputs.macos_preview_tag != '' && inputs.preview_draft == ''))
     name: 补传同一预发布版本的 macOS 程序
     needs: [jobs_macos, preview_assets]
     runs-on: ubuntu-latest
@@ -210,17 +245,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           DRAFT_ID: ${{ inputs.preview_draft }}
+          UNIVERSAL_TAG: ${{ inputs.macos_preview_tag }}
+          SOURCE_SHA: ${{ needs.jobs_macos.outputs.source_sha }}
         run: |
           set -euo pipefail
-          [[ "$DRAFT_ID" =~ ^[0-9]+$ ]]
-          release=$(gh api "repos/$GH_REPO/releases/$DRAFT_ID")
-          tag=$(jq -er --arg sha "$GITHUB_SHA" 'select(.prerelease and .target_commitish == $sha) | .tag_name' <<< "$release")
+          file=QtEasyDesigner_MacOS.zip
+          if [[ -n "$UNIVERSAL_TAG" ]]; then
+            [[ "$UNIVERSAL_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[A-Za-z0-9.-]+$ ]]
+            release=$(gh api "repos/$GH_REPO/releases/tags/$UNIVERSAL_TAG")
+            file=QtEasyDesigner_MacOS-universal2.zip
+            mv QtEasyDesigner_MacOS.zip "$file"
+          else
+            [[ "$DRAFT_ID" =~ ^[0-9]+$ ]]
+            release=$(gh api "repos/$GH_REPO/releases/$DRAFT_ID")
+          fi
+          tag=$(jq -er --arg sha "$SOURCE_SHA" 'select(.prerelease and .target_commitish == $sha) | .tag_name' <<< "$release")
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[A-Za-z0-9.-]+$ ]]
           if [[ $(jq .draft <<< "$release") == false ]]; then
-            [[ $(gh api "repos/$GH_REPO/commits/$tag" --jq .sha) == "$GITHUB_SHA" ]]
+            [[ $(gh api "repos/$GH_REPO/commits/$tag" --jq .sha) == "$SOURCE_SHA" ]]
           fi
-          sha256sum QtEasyDesigner_MacOS.zip > QtEasyDesigner_MacOS.zip.sha256
-          gh release upload "$tag" QtEasyDesigner_MacOS.zip QtEasyDesigner_MacOS.zip.sha256
+          sha256sum "$file" > "$file.sha256"
+          gh release upload "$tag" "$file" "$file.sha256"
 
   jobs4:
     if: github.ref == 'refs/heads/main'
