@@ -87,7 +87,9 @@ class Component:
     events: dict[str, str] = field(default_factory=dict)
     group: str = "常用组件"
     container: bool = False
-    wrapper: bool = False
+    # The classic file format only understands the original qtefun classes.
+    legacy_wrapper: bool = False
+    optional_wrapper: str = ""
     visual: bool = True
     hint: str = ""
 
@@ -137,7 +139,7 @@ register(
         },
         {"创建完毕": ""},
         container=True,
-        wrapper=True,
+        legacy_wrapper=True,
     )
 )
 register(
@@ -148,7 +150,7 @@ register(
         (108, 34),
         {"标题": TITLE, "可选": flag("setCheckable"), "选中": flag("setChecked"), **ICON},
         {"被点击": "clicked", "被按下": "pressed", "被松开": "released", "选中状态切换": "toggled"},
-        wrapper=True,
+        legacy_wrapper=True,
         hint="响应用户点击，双击创建点击事件。",
     )
 )
@@ -171,7 +173,7 @@ register(
             "点击链接": "linkActivated",
             "鼠标在链接上停留": "linkHovered",
         },
-        wrapper=True,
+        legacy_wrapper=True,
         hint="显示文字或图片。",
     )
 )
@@ -196,7 +198,7 @@ register(
             "选择区域发生变化": "selectionChanged",
             "输入被拒绝": "inputRejected",
         },
-        wrapper=True,
+        legacy_wrapper=True,
         hint="接收单行文字，也可作为密码框。",
     )
 )
@@ -212,7 +214,7 @@ for qt, name, icon in [("QCheckBox", "复选框", "check"), ("QRadioButton", "�
             (112, 28),
             {"标题": TITLE, "选中": flag("setChecked")},
             events,
-            wrapper=True,
+            legacy_wrapper=True,
         )
     )
 register(
@@ -227,6 +229,7 @@ register(
             "当前索引": integer(0, "setCurrentIndex", -1),
         },
         {"选择改变": "currentIndexChanged", "文本改变": "currentTextChanged", "被激活": "activated"},
+        optional_wrapper="组合框",
     )
 )
 register(
@@ -246,7 +249,7 @@ register(
             "被修改": "modificationChanged",
             "更新请求": "updateRequest",
         },
-        wrapper=True,
+        legacy_wrapper=True,
     )
 )
 register(
@@ -257,7 +260,7 @@ register(
         (220, 112),
         {"内容": Property("", "setText", "long"), "只读": flag("setReadOnly")},
         {**TEXT_EVENTS, "字符格式更改": "currentCharFormatChanged"},
-        wrapper=True,
+        legacy_wrapper=True,
     )
 )
 register(
@@ -280,7 +283,7 @@ register(
         {"页标题": Property("")},
         group="容器组件",
         container=True,
-        wrapper=True,
+        legacy_wrapper=True,
     )
 )
 for qt, name, icon in [
@@ -296,7 +299,16 @@ for qt, name, icon in [
     if qt == "QSlider":
         fields["方向"] = choice("水平", "垂直")
     register(
-        Component(qt, name, icon, (160, 30), fields, {"数值改变": "valueChanged"}, group="输入与显示")
+        Component(
+            qt,
+            name,
+            icon,
+            (160, 30),
+            fields,
+            {"数值改变": "valueChanged"},
+            group="输入与显示",
+            optional_wrapper=name if qt != "QProgressBar" else "",
+        )
     )
 register(
     Component(
@@ -317,7 +329,7 @@ register(
             "选中项目已更改": "itemSelectionChanged",
         },
         group="数据组件",
-        wrapper=True,
+        legacy_wrapper=True,
     )
 )
 register(
@@ -340,7 +352,7 @@ register(
             "已输入的项目": "itemEntered",
         },
         group="数据组件",
-        wrapper=True,
+        legacy_wrapper=True,
     )
 )
 register(
@@ -361,7 +373,7 @@ register(
             "选中项目已更改": "itemSelectionChanged",
         },
         group="数据组件",
-        wrapper=True,
+        legacy_wrapper=True,
     )
 )
 register(
@@ -396,6 +408,7 @@ register(
         },
         {"数值改变": "valueChanged"},
         group="输入与显示",
+        optional_wrapper="小数编辑框",
     )
 )
 register(
@@ -411,6 +424,7 @@ register(
         },
         {"日期改变": "dateChanged", "编辑完成": "editingFinished"},
         group="输入与显示",
+        optional_wrapper="日期编辑框",
     )
 )
 register(
@@ -425,6 +439,7 @@ register(
         },
         {"时间改变": "timeChanged", "编辑完成": "editingFinished"},
         group="输入与显示",
+        optional_wrapper="时间编辑框",
     )
 )
 register(
@@ -436,6 +451,7 @@ register(
         {"快捷键": Property("", description="如 Ctrl+K")},
         {"快捷键改变": "keySequenceChanged", "编辑完成": "editingFinished"},
         group="输入与显示",
+        optional_wrapper="快捷键编辑框",
     )
 )
 register(
@@ -476,6 +492,7 @@ register(
         group="容器组件",
         container=True,
         hint="单击页签切换设计页面。右键添加新页面。",
+        optional_wrapper="选择夹",
     )
 )
 register(

@@ -312,7 +312,13 @@ class Project:
                     raise DesignError(f"{previous.app.name} 已在外部移走，请先找回业务文件再另存。")
         doc.validate()
         doc = for_directory(doc, path.parent, previous.path.parent if previous else None)
-        output = generate(doc, path.stem, current, startup=startup)
+        # A user-owned qtefun can predate support for some widgets. Inspect
+        # filenames only, without importing or modifying code in the project.
+        runtime = path.parent / "qtefun"
+        wrappers = None
+        if doc.mode == "中文" and runtime.is_dir():
+            wrappers = {p.stem for p in (runtime / "组件").glob("*.py") if p.is_file()}
+        output = generate(doc, path.stem, current, startup=startup, available_wrappers=wrappers)
         output[path.name] = dumps(doc)
         changes = {k: v for k, v in output.items() if before[k] != v}
         for name in changes:

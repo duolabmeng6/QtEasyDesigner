@@ -232,7 +232,9 @@ class Document:
             names.add(node.name)
             ids.add(node.id)
             if self.version == 1 and (
-                node.managed or not node.spec.wrapper or (node is not self.root and node.children)
+                node.managed
+                or not node.spec.legacy_wrapper
+                or (node is not self.root and node.children)
             ):
                 raise DesignError("旧格式无法可靠保存此组件或布局，请先使用「另存为新版工程」。")
         for handler in self.handlers():

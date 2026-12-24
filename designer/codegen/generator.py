@@ -87,7 +87,7 @@ def ui_source(doc):
     return "\n".join(lines) + "\n"
 
 
-def binding_lines(doc, stem):
+def binding_lines(doc, stem, available_wrappers=None):
     chinese = doc.mode == "中文"
     imports = [f"import ui_{stem}"]
     if chinese:
@@ -113,8 +113,12 @@ def binding_lines(doc, stem):
         if n is doc.root:
             continue
         ref = "self.ui." + n.name
-        if chinese and n.spec.wrapper:
-            name = n.spec.name
+        name = n.spec.name if n.spec.legacy_wrapper else n.spec.optional_wrapper
+        if (
+            chinese
+            and name
+            and (n.spec.legacy_wrapper or available_wrappers is None or name in available_wrappers)
+        ):
             imports.append(f"from qtefun.组件.{name} import {name}")
             body.append(f"self.{n.name} = {name}({ref})")
         else:
@@ -167,10 +171,12 @@ if __name__ == "__main__":
 '''
 
 
-def generate(doc: Document, stem: str, current: bytes | None = None, *, startup=None):
+def generate(
+    doc: Document, stem: str, current: bytes | None = None, *, startup=None, available_wrappers=None
+):
     doc.validate()
     identifier(stem, "文件名")
-    imports, body = binding_lines(doc, stem)
+    imports, body = binding_lines(doc, stem, available_wrappers)
     legacy = doc.version == 1
     try:
         text = current.decode("utf-8-sig") if current is not None else _app(stem, legacy)

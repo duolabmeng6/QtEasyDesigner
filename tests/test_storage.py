@@ -422,3 +422,72 @@ assert w.minimumSize()==w.maximumSize()==w.size()
 """,
     )
     assert Document.new().root.props["固定大小"] is False
+
+
+def test_extended_chinese_widgets_and_qt_signals(tmp_path):
+    doc = Document.new()
+    doc.root.children = [
+        Node.create("QComboBox", "城市", 列表项="杭州\n上海"),
+        Node.create("QSpinBox", "数量"),
+        Node.create("QDoubleSpinBox", "单价"),
+        Node.create("QSlider", "音量"),
+        Node.create("QDateEdit", "日期框"),
+        Node.create("QTimeEdit", "时间框"),
+        Node.create("QKeySequenceEdit", "按键"),
+        Node.create("QTabWidget", "分页"),
+    ]
+    doc.root.children[-1].children = [
+        Node.create("QWidget", "首页"),
+        Node.create("QWidget", "设置页"),
+    ]
+    Project.plan(doc, tmp_path / "启动窗口.json").commit()
+    run(
+        tmp_path,
+        """from app_启动窗口 import QApplication, MainWin
+app = QApplication([])
+w = MainWin()
+changes = []
+w.城市.currentTextChanged.connect(changes.append)
+w.城市.现行选中项 = 1
+assert w.城市.内容 == "上海" and changes == ["上海"]
+assert w.城市.对象 is w.ui.城市
+w.数量.置值(4)
+w.单价.置值(12.5)
+assert w.单价.取值() * w.数量.取值() == 50
+w.音量.置当前值(30)
+assert w.音量.取当前值() == 30
+w.日期框.置日期(2026, 10, 5)
+w.时间框.置时间(12, 34, 56)
+assert w.日期框.取日期().day() == 5 and w.时间框.取时间().second() == 56
+w.按键.内容 = 'F6'
+assert w.按键.内容 == 'F6'
+w.分页.现行子夹 = 1
+assert w.分页.取子夹名称(w.分页.现行子夹) == "设置页"
+""",
+    )
+
+
+def test_existing_runtime_without_new_wrapper_keeps_native_access(tmp_path):
+    doc = Document.new()
+    path = tmp_path / "启动窗口.json"
+    previous = Project.plan(doc, path).commit()
+    runtime = tmp_path / "qtefun/组件"
+    (runtime / "组合框.py").unlink()
+    marker = runtime / "自定义.py"
+    marker.write_text("raise AssertionError('请勿导入工程代码')", encoding="utf8")
+    doc.root.children.append(Node.create("QComboBox", "城市", 列表项="苏州"))
+    Project.plan(doc, path, previous).commit()
+    assert not (runtime / "组合框.py").exists()
+    assert marker.is_file()
+    run(
+        tmp_path,
+        """from app_启动窗口 import QApplication, MainWin
+app = QApplication([])
+w = MainWin()
+assert w.城市 is w.ui.城市
+assert w.城市.currentText() == "苏州"
+""",
+    )
+    doc.version = 1
+    with pytest.raises(DesignError, match="旧格式"):
+        doc.validate()

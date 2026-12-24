@@ -181,7 +181,7 @@ class Application:
         return "".join(lines)
 
 
-WRAPPERS = {spec.name for spec in CATALOG.values() if spec.wrapper}
+WRAPPERS = {spec.name for spec in CATALOG.values() if spec.legacy_wrapper}
 SIGNALS = {sig for spec in CATALOG.values() for sig in spec.events.values() if sig}
 LEGACY_EVENTS = {"绑定事件" + name for spec in CATALOG.values() for name in spec.events}
 
