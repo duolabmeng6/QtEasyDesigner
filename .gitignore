@@ -12,3 +12,13 @@ __pycache__
 /o
 /build
 /testqt
+
+/.venv/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+.qted-*.backup/
+.qted-*.pending/
+.qted-*.lock
+.qted-stage-*/
+.qted-restore-*/

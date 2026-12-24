@@ -1,8 +1,9 @@
-PySide6==6.3.1
+PySide6==6.12.1
+pyinstaller>=6.22
+# Dependencies for the classic designer and qtBuild.
 QtAwesome==1.1.1
 requests
 pendulum
 python-dotenv
 ujson
-pyinstaller
 icecream

@@ -1,0 +1,26 @@
+[project]
+name = "qteasydesigner"
+version = "2.0.0.dev0"
+description = "中文 PySide6 可视化窗口设计器"
+requires-python = ">=3.12,<3.16"
+dependencies = [
+    "PySide6==6.12.1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-qt>=4.5", "ruff>=0.12"]
+build = ["pyinstaller>=6.22"]
+legacy = ["QtAwesome==1.1.1", "requests", "pendulum", "python-dotenv", "ujson", "icecream"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+qt_api = "pyside6"
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 102
+include = ["designer/**/*.py", "tests/**/*.py", "QtEasyDesigner.py", "app.py"]
+
+[tool.ruff.lint]
+extend-select = ["I"]
