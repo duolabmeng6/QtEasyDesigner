@@ -1,17 +1,12 @@
 name: 发布软件
 
 on:
-  push: # 代码推送到main分支自动触发工作流
-    branches:
-      - main
-  workflow_dispatch: # 在非 main 分支上手动运行时只构建和测试，不改动正式发行版
+  push:
+    branches: [main]
+  workflow_dispatch:
     inputs:
       preview_draft:
-        description: 可选，填写预发布草稿 ID。先上传 Windows、Linux、源码和示例，macOS 完成后补传到同版
-        type: string
-        required: false
-      macos_preview_tag:
-        description: 可选，仅在 preview 分支使用。为已公开的预发布标签补充 macOS 通用包，留空草稿 ID
+        description: 可选，填写本次提交的预发布草稿 ID。留空仅构建设计器
         type: string
         required: false
 
@@ -19,122 +14,51 @@ permissions:
   contents: read
 
 jobs:
-  jobs_v:
-    permissions:
-      contents: write
-      pull-requests: read
-    name: 构建版本号和变更信息
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.create_version.outputs.tag_name || github.sha }} # 非正式构建使用提交号
-      body: ${{ steps.create_version.outputs.body }} # 版本变更内容
-    steps:
-      - uses: release-drafter/release-drafter@v5
-        if: github.ref == 'refs/heads/main'
-        id: create_version
-        with:
-          config-name: release-drafter.yml # 配置文件在 .github/release-drafter.yml
-          disable-autolabeler: true # 禁止自动标签
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: 查看变量
-        run: |
-          echo ${{ format('version={0}', steps.create_version.outputs.tag_name || github.sha) }}
-
-  jobs_window:
-    if: github.ref == 'refs/heads/main' || inputs.macos_preview_tag == ''
-    needs: jobs_v # 等待 jobs_v 任务完成才执行
-    name: 构建window软件
+  desktop:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
-    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows
+            runner: windows-2022
+            asset: QtEasyDesigner.exe
+          - platform: macOS
+            runner: macos-26-intel
+            asset: QtEasyDesigner_MacOS-universal2.zip
     env:
-      version: ${{ needs.jobs_v.outputs.version }}
-      body: ${{ needs.jobs_v.outputs.body }}
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: offscreen
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          submodules: recursive
-      - name: 读入环境信息
-        run: |
-          echo ${{ format('version {0}', env.version ) }} # 版本号
-      - name: 编译环境设置 Python 3.15
-        uses: actions/setup-python@v6
-        with:
-          python-version: "3.15"
-          cache: 'pip'
-      - name: 下载依赖文件
-        run: |
-          python -m pip install -r requirements.txt pytest pytest-qt
-      - name: 验证设计和代码生成
-        env:
-          QT_QPA_PLATFORM: offscreen
-          PYTHONUTF8: '1'
-        run: python -m pytest -q
-      - name: 编译exe
-        run: |
-          python run_write_version.py
-          pyinstaller QtEasyDesigner_window.spec
-      - name: 测试运行情况
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: python -c "import subprocess; subprocess.run(['./dist/QtEasyDesigner.exe', 'test'], check=True, timeout=90)"
-      - name: 上传产物
-        uses: actions/upload-artifact@v4
-        with:
-          name: window
-          path: ./dist/*.exe
-
-  jobs_macos:
-    needs: jobs_v
-    name: 构建macos软件
-    runs-on: ${{ startsWith(github.ref, 'refs/heads/preview/') && inputs.macos_preview_tag != '' && 'macos-26-intel' || 'macos-latest' }}
-    outputs:
-      source_sha: ${{ steps.target.outputs.source_sha }}
-    env:
-      version: ${{ needs.jobs_v.outputs.version }}
-      body: ${{ needs.jobs_v.outputs.body }}
-      UNIVERSAL_TAG: ${{ startsWith(github.ref, 'refs/heads/preview/') && inputs.macos_preview_tag || '' }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          fetch-depth: 0
           persist-credentials: false
-      - name: 核对版本和打包目标
-        id: target
-        run: |
-          set -euo pipefail
-          source_sha=$GITHUB_SHA
-          if [[ -n "$UNIVERSAL_TAG" ]]; then
-            [[ "$UNIVERSAL_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[A-Za-z0-9.-]+$ ]]
-            source_sha=$(git rev-parse "refs/tags/$UNIVERSAL_TAG^{commit}")
-            # Only the workflow and bundling options may differ from the release.
-            git diff --exit-code "$source_sha" HEAD -- . ':(exclude)QtEasyDesigner_mac.spec' ':(exclude).github/workflows/发布软件.yml'
-            echo "QT_MACOS_ARCH=universal2" >> "$GITHUB_ENV"
-            echo "version=$source_sha" >> "$GITHUB_ENV"
-          fi
-          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
-      - name: 编译环境设置 Python 3.15
-        uses: actions/setup-python@v6
+      - name: 仅拉取设计器使用的中文组件库
+        run: git submodule update --init --depth 1 -- qtefun
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.15"
-          cache: 'pip'
-      - name: 下载依赖文件
+          python-version: '3.15'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: 安装桌面构建和测试依赖
         run: |
-          python -m pip install -r requirements.txt pytest pytest-qt
-      - name: 验证设计和代码生成
+          python -m pip install --only-binary=:all: --group build --group test
+      - name: 验证设计器和中文组件库
+        run: python -m pytest -q tests qtefun/tests
+      - name: 构建并验证 Windows 程序
+        if: runner.os == 'Windows'
+        run: |
+          python -m PyInstaller QtEasyDesigner_window.spec
+          python -c "import subprocess; subprocess.run(['./dist/QtEasyDesigner.exe', 'test'], check=True, timeout=90)"
+      - name: 构建并验证 Intel 和 Apple 芯片通用包
+        if: runner.os == 'macOS'
         env:
-          QT_QPA_PLATFORM: offscreen
-          PYTHONUTF8: '1'
-        run: python -m pytest -q
-      - name: 编译 MacOS.app
-        run: |
-          python run_write_version.py
-          pyinstaller QtEasyDesigner_mac.spec
-      - name: 检查通用包中每个原生程序和动态库的架构
-        if: env.UNIVERSAL_TAG != ''
+          QT_MACOS_ARCH: universal2
         run: |
           set -euo pipefail
+          python -m PyInstaller QtEasyDesigner_mac.spec
           app=./dist/QtEasyDesigner.app
           lipo "$app/Contents/MacOS/QtEasyDesigner" -verify_arch x86_64 arm64
           find "$app" -type f -print0 | while IFS= read -r -d '' binary; do
@@ -142,161 +66,54 @@ jobs:
               lipo "$binary" -verify_arch x86_64 arm64
             fi
           done
-      - name: 测试运行情况
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: python -c "import subprocess; subprocess.run(['./dist/QtEasyDesigner.app/Contents/MacOS/QtEasyDesigner', 'test'], check=True, timeout=90)"
-      - name: 创建压缩包
-        run: |
-          cd ./dist
-          ditto -c -k --keepParent ./QtEasyDesigner.app ./QtEasyDesigner_MacOS.zip
-      - name: 上传产物
-        uses: actions/upload-artifact@v4
+          python -c "import subprocess; subprocess.run(['./dist/QtEasyDesigner.app/Contents/MacOS/QtEasyDesigner', 'test'], check=True, timeout=90)"
+          ditto -c -k --keepParent "$app" "dist/${{ matrix.asset }}"
+      - uses: actions/upload-artifact@v7
         with:
-          name: macos
-          path: ./dist/*.zip
-
-
-  preview_linux:
-    if: startsWith(github.ref, 'refs/heads/preview/') && inputs.preview_draft != '' && inputs.macos_preview_tag == ''
-    name: 构建 Linux 程序、源码和示例
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      QT_QPA_PLATFORM: offscreen
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.15'
-          cache: pip
-      - name: 安装依赖并测试
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 fonts-noto-cjk
-          python -m pip install -r requirements.txt pytest pytest-qt
-          python -m pytest -q
-      - name: 构建并验证下载包
-        run: |
-          pyinstaller QtEasyDesigner_window.spec
-          ./dist/QtEasyDesigner test
-          python -m scripts.package_preview
-          mkdir -p "$RUNNER_TEMP/check"
-          unzip -q dist/preview/QtEasyDesigner-source.zip -d "$RUNNER_TEMP/check"
-          cd "$RUNNER_TEMP/check/QtEasyDesigner"
-          python QtEasyDesigner.py test
-      - uses: actions/upload-artifact@v4
-        with:
-          name: preview
-          path: dist/preview/*
+          name: ${{ matrix.platform }}
+          path: dist/${{ matrix.asset }}
           if-no-files-found: error
+          compression-level: 0
 
-  preview_assets:
-    if: startsWith(github.ref, 'refs/heads/preview/') && inputs.preview_draft != ''
-    name: 向预发布草稿上传 Windows、Linux、源码和示例
-    needs: [jobs_window, preview_linux]
+  release:
+    name: 上传两个桌面程序
+    if: github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/heads/preview/') && inputs.preview_draft != '')
+    needs: desktop
     runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: read
+      pull-requests: read
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
           path: packages
-      - name: 核对版本并上传，不发布草稿
+      - uses: release-drafter/release-drafter@v8
+        if: github.ref == 'refs/heads/main'
+        id: stable
+        with:
+          commitish: ${{ github.sha }}
+          publish: false
+          prerelease: false
+      - name: 核对目标草稿，仅 main 自动发布正式版
         working-directory: packages
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          DRAFT_ID: ${{ inputs.preview_draft }}
+          DRAFT_ID: ${{ steps.stable.outputs.id || inputs.preview_draft }}
         run: |
           set -euo pipefail
           [[ "$DRAFT_ID" =~ ^[0-9]+$ ]]
-          tag=$(gh api "repos/$GH_REPO/releases/$DRAFT_ID" | jq -er --arg sha "$GITHUB_SHA" 'select(.draft and .prerelease and .target_commitish == $sha) | .tag_name')
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[A-Za-z0-9.-]+$ ]]
-          files=(QtEasyDesigner.exe QtEasyDesigner-Linux-x86_64.tar.gz QtEasyDesigner-source.zip QtEasyDesigner-Login-Example.zip)
-          sha256sum "${files[@]}" > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-          gh release upload "$tag" "${files[@]}" SHA256SUMS.txt
-
-  # Apple runners can queue for a long time. A late build may append only to
-  # the matching prerelease, never replace an asset or change release status.
-  preview_macos_asset:
-    if: >-
-      !cancelled() && startsWith(github.ref, 'refs/heads/preview/') &&
-      needs.jobs_macos.result == 'success' &&
-      (needs.preview_assets.result == 'success' || (inputs.macos_preview_tag != '' && inputs.preview_draft == ''))
-    name: 补传同一预发布版本的 macOS 程序
-    needs: [jobs_macos, preview_assets]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: macos
-      - name: 核对提交并上传 macOS 程序和校验值
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          DRAFT_ID: ${{ inputs.preview_draft }}
-          UNIVERSAL_TAG: ${{ inputs.macos_preview_tag }}
-          SOURCE_SHA: ${{ needs.jobs_macos.outputs.source_sha }}
-        run: |
-          set -euo pipefail
-          file=QtEasyDesigner_MacOS.zip
-          if [[ -n "$UNIVERSAL_TAG" ]]; then
-            [[ "$UNIVERSAL_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[A-Za-z0-9.-]+$ ]]
-            release=$(gh api "repos/$GH_REPO/releases/tags/$UNIVERSAL_TAG")
-            file=QtEasyDesigner_MacOS-universal2.zip
-            mv QtEasyDesigner_MacOS.zip "$file"
+          release=$(gh api "repos/$GH_REPO/releases/$DRAFT_ID")
+          tag=$(jq -er --arg sha "$GITHUB_SHA" 'select(.draft and .target_commitish == $sha) | .tag_name' <<< "$release")
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            [[ $(jq .prerelease <<< "$release") == false && "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           else
-            [[ "$DRAFT_ID" =~ ^[0-9]+$ ]]
-            release=$(gh api "repos/$GH_REPO/releases/$DRAFT_ID")
+            [[ $(jq .prerelease <<< "$release") == true && "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[A-Za-z0-9.-]+$ ]]
           fi
-          tag=$(jq -er --arg sha "$SOURCE_SHA" 'select(.prerelease and .target_commitish == $sha) | .tag_name' <<< "$release")
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[A-Za-z0-9.-]+$ ]]
-          if [[ $(jq .draft <<< "$release") == false ]]; then
-            [[ $(gh api "repos/$GH_REPO/commits/$tag" --jq .sha) == "$SOURCE_SHA" ]]
+          gh release upload "$tag" QtEasyDesigner.exe QtEasyDesigner_MacOS-universal2.zip
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            gh api --method PATCH "repos/$GH_REPO/releases/$DRAFT_ID" -f tag_name="$tag" \
+              -f target_commitish="$GITHUB_SHA" -F draft=false -F prerelease=false -f make_latest=true
           fi
-          sha256sum "$file" > "$file.sha256"
-          gh release upload "$tag" "$file" "$file.sha256"
-
-  jobs4:
-    if: github.ref == 'refs/heads/main'
-    permissions:
-      contents: write
-      actions: read
-    needs: [ jobs_v,jobs_window,jobs_macos ]
-    name: 发布版本
-    runs-on: ubuntu-latest
-    env:
-      version: ${{ needs.jobs_v.outputs.version }}
-      body: ${{ needs.jobs_v.outputs.body }}
-    steps:
-      - name: 下载产物
-        id: download
-        uses: actions/download-artifact@v4
-        with:
-          path: ./
-      - name: 读入环境信息
-        run: |
-          echo ${{ format('version {0}', env.version ) }}
-          echo ${{steps.download.outputs.download-path}}
-          ls -R
-
-      - name: 发布文件
-        uses: ncipollo/release-action@v1
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          allowUpdates: true # 覆盖文件
-          #draft: true # 草稿 自己可见 版本号会保持一样 默认是自动发布 latest
-          #prerelease: true # 预发布 别人可以看到 版本号会继续加
-          tag: ${{ env.version }} # 版本号 v0.1.0
-          body: ${{ env.body }} # 输出的内容
-          artifacts: "window/*.exe,macos/*.zip"

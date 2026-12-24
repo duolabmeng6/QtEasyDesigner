@@ -4,7 +4,7 @@
 
 ![浅色工作区，登录窗口、组件箱、组件树和属性编辑器](images/designer-light.png)
 
-[查看深色界面和事件面板](images/designer-dark.png) · [设计原理与开发指南](docs/architecture.md) · [下载 2.0 Alpha 1](https://github.com/duolabmeng6/QtEasyDesigner/releases/tag/v2.0.0-alpha.1) · [历史发行版](https://github.com/duolabmeng6/QtEasyDesigner/releases)
+[查看深色界面和事件面板](images/designer-dark.png) · [设计原理与开发指南](docs/architecture.md) · [下载 2.0 Alpha 2](https://github.com/duolabmeng6/QtEasyDesigner/releases/tag/v2.0.0-alpha.2) · [历史发行版](https://github.com/duolabmeng6/QtEasyDesigner/releases)
 
 ## 启动开发版
 
@@ -17,7 +17,7 @@ uv sync --locked --python 3.15
 uv run --locked python QtEasyDesigner.py
 ```
 
-已有仓库可执行 `git submodule update --init --recursive` 补齐子模块。已包含组件库的源码压缩包可直接在解压目录执行后两条命令。使用现有 Python 虚拟环境时，也可执行以下命令。
+已有仓库可执行 `git submodule update --init --recursive` 补齐子模块。GitHub 自动生成的源码压缩包不含子模块，建议按上面的命令克隆。使用现有 Python 虚拟环境时，也可执行以下命令。
 
 ```shell
 python -m pip install PySide6==6.12.1
@@ -82,7 +82,7 @@ python QtEasyDesigner.py
 | `app_登录窗口.py` | 入口类 `MainWin` 和事件方法 | 在 PyCharm 中维护。设计器只补齐缺少的方法 |
 | `qtefun/` | [中文组件库](https://github.com/duolabmeng6/qtefun) 的运行源码 | 中文模式首次保存时复制，已有目录会保留 |
 
-中文模式可用 `self.登录按钮.标题`，也能直接用 `self.ui.登录按钮.setText(...)`。没有中文封装的组件直接引用 Qt 对象。选择“文件 → 新建原生 PySide6 窗口”后，所有控件都使用 Qt 接口，无需 qtefun。
+中文模式可用 `self.登录按钮.标题`，也能直接用 `self.ui.登录按钮.setText(...)`。新建中文工程还支持组合框、整数编辑框、小数编辑框、滑块条、日期编辑框、时间编辑框、快捷键编辑框和选项卡的中文接口，例如 `self.组合框1.现行选中项 = 1`。已有工程缺少相应封装时，继续使用原生 Qt 控件，设计器不会覆盖已有的组件库。没有中文封装的组件直接引用 Qt 对象。选择“文件 → 新建原生 PySide6 窗口”后，所有控件都使用 Qt 接口，无需 qtefun。
 
 组件名与显示标题独立。修改组件名不会重写已有业务方法中的引用，请在 PyCharm 中同步修改。另存为会调整图标、图片属性的相对路径，图片文件和手写代码的其他依赖仍由项目维护。
 
@@ -104,6 +104,8 @@ uv run --locked ruff format --check designer tests QtEasyDesigner.py app.py
 ```
 
 `test` 以离屏方式启动真实主窗口，在临时目录保存并重新读取登录窗口，检查中文运行库，成功输出 `app run success`。自动化测试使用仓库旧版样例的临时副本。
+
+GitHub Actions 并行构建 Windows x64 和 macOS 通用包，运行设计器和 qtefun 测试后分别验证打包程序。macOS 包在 Intel Mac 上构建，适用于 macOS 26，包含 Intel 和 Apple 芯片两种架构。
 
 在目标操作系统上构建桌面程序。Windows 和 Linux 使用 `uv run --locked --group build pyinstaller QtEasyDesigner_window.spec`，macOS 使用 `uv run --locked --group build pyinstaller QtEasyDesigner_mac.spec`。产物在 `dist/`。请在对应平台运行产物并传入 `test` 验证打包结果。
 
