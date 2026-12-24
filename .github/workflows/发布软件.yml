@@ -7,7 +7,7 @@ on:
   workflow_dispatch: # 在非 main 分支上手动运行时只构建和测试，不改动正式发行版
     inputs:
       preview_draft:
-        description: 可选，向同一提交的预发布草稿上传测试包，填写草稿数字 ID
+        description: 可选，填写预发布草稿 ID。先上传 Windows、Linux、源码和示例，macOS 完成后补传到同版
         type: string
         required: false
 
@@ -164,8 +164,8 @@ jobs:
 
   preview_assets:
     if: startsWith(github.ref, 'refs/heads/preview/') && inputs.preview_draft != ''
-    name: 附加到预发布草稿
-    needs: [jobs_window, jobs_macos, preview_linux]
+    name: 向预发布草稿上传 Windows、Linux、源码和示例
+    needs: [jobs_window, preview_linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -186,10 +186,41 @@ jobs:
           [[ "$DRAFT_ID" =~ ^[0-9]+$ ]]
           tag=$(gh api "repos/$GH_REPO/releases/$DRAFT_ID" | jq -er --arg sha "$GITHUB_SHA" 'select(.draft and .prerelease and .target_commitish == $sha) | .tag_name')
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[A-Za-z0-9.-]+$ ]]
-          files=(QtEasyDesigner.exe QtEasyDesigner_MacOS.zip QtEasyDesigner-Linux-x86_64.tar.gz QtEasyDesigner-source.zip QtEasyDesigner-Login-Example.zip)
+          files=(QtEasyDesigner.exe QtEasyDesigner-Linux-x86_64.tar.gz QtEasyDesigner-source.zip QtEasyDesigner-Login-Example.zip)
           sha256sum "${files[@]}" > SHA256SUMS.txt
           cat SHA256SUMS.txt
           gh release upload "$tag" "${files[@]}" SHA256SUMS.txt
+
+  # Apple runners can queue for a long time. A late build may append only to
+  # the matching prerelease, never replace an asset or change release status.
+  preview_macos_asset:
+    if: startsWith(github.ref, 'refs/heads/preview/') && inputs.preview_draft != ''
+    name: 补传同一预发布版本的 macOS 程序
+    needs: [jobs_macos, preview_assets]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos
+      - name: 核对提交并上传 macOS 程序和校验值
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DRAFT_ID: ${{ inputs.preview_draft }}
+        run: |
+          set -euo pipefail
+          [[ "$DRAFT_ID" =~ ^[0-9]+$ ]]
+          release=$(gh api "repos/$GH_REPO/releases/$DRAFT_ID")
+          tag=$(jq -er --arg sha "$GITHUB_SHA" 'select(.prerelease and .target_commitish == $sha) | .tag_name' <<< "$release")
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[A-Za-z0-9.-]+$ ]]
+          if [[ $(jq .draft <<< "$release") == false ]]; then
+            [[ $(gh api "repos/$GH_REPO/commits/$tag" --jq .sha) == "$GITHUB_SHA" ]]
+          fi
+          sha256sum QtEasyDesigner_MacOS.zip > QtEasyDesigner_MacOS.zip.sha256
+          gh release upload "$tag" QtEasyDesigner_MacOS.zip QtEasyDesigner_MacOS.zip.sha256
 
   jobs4:
     if: github.ref == 'refs/heads/main'

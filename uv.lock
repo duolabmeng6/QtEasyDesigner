@@ -520,7 +520,7 @@ wheels = [
 
 [[package]]
 name = "qteasydesigner"
-version = "2.0.0.dev0"
+version = "2.0.0a1"
 source = { virtual = "." }
 dependencies = [
     { name = "pyside6" },

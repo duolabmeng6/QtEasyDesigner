@@ -4,14 +4,14 @@
 
 ![浅色工作区，登录窗口、组件箱、组件树和属性编辑器](images/designer-light.png)
 
-[查看深色界面和事件面板](images/designer-dark.png) · [设计原理与开发指南](docs/architecture.md) · [历史发行版](https://github.com/duolabmeng6/QtEasyDesigner/releases)
+[查看深色界面和事件面板](images/designer-dark.png) · [设计原理与开发指南](docs/architecture.md) · [下载 2.0 Alpha 1](https://github.com/duolabmeng6/QtEasyDesigner/releases/tag/v2.0.0-alpha.1) · [历史发行版](https://github.com/duolabmeng6/QtEasyDesigner/releases)
 
 ## 启动开发版
 
 推荐 Python 3.15 和 PySide6 6.12.1。源码支持 Python 3.12 至 3.15，需要可用的图形桌面。Linux 用户请安装中文字体，例如 Noto Sans CJK SC。
 
 ```shell
-git clone --recurse-submodules https://github.com/duolabmeng6/QtEasyDesigner.git
+git clone --branch preview/2.0 --recurse-submodules https://github.com/duolabmeng6/QtEasyDesigner.git
 cd QtEasyDesigner
 uv sync --locked --python 3.15
 uv run --locked python QtEasyDesigner.py
