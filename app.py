@@ -1,7 +1,6 @@
+"""Alternative entry point retained for projects with an app.py run configuration."""
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QLabel
+from QtEasyDesigner import main
 
-import QtEasyDesigner
-
-QtEasyDesigner.func()
+if __name__ == "__main__":
+    raise SystemExit(main())
