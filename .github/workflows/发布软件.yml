@@ -5,6 +5,11 @@ on:
     branches:
       - main
   workflow_dispatch: # 在非 main 分支上手动运行时只构建和测试，不改动正式发行版
+    inputs:
+      preview_draft:
+        description: 可选，向同一提交的预发布草稿上传测试包，填写草稿数字 ID
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -77,7 +82,7 @@ jobs:
   jobs_macos:
     needs: jobs_v
     name: 构建macos软件
-    runs-on: macos-15
+    runs-on: macos-latest
     env:
       version: ${{ needs.jobs_v.outputs.version }}
       body: ${{ needs.jobs_v.outputs.body }}
@@ -119,6 +124,72 @@ jobs:
           name: macos
           path: ./dist/*.zip
 
+
+  preview_linux:
+    if: startsWith(github.ref, 'refs/heads/preview/') && inputs.preview_draft != ''
+    name: 构建 Linux 程序、源码和示例
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.15'
+          cache: pip
+      - name: 安装依赖并测试
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 fonts-noto-cjk
+          python -m pip install -r requirements.txt pytest pytest-qt
+          python -m pytest -q
+      - name: 构建并验证下载包
+        run: |
+          pyinstaller QtEasyDesigner_window.spec
+          ./dist/QtEasyDesigner test
+          python -m scripts.package_preview
+          mkdir -p "$RUNNER_TEMP/check"
+          unzip -q dist/preview/QtEasyDesigner-source.zip -d "$RUNNER_TEMP/check"
+          cd "$RUNNER_TEMP/check/QtEasyDesigner"
+          python QtEasyDesigner.py test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview
+          path: dist/preview/*
+          if-no-files-found: error
+
+  preview_assets:
+    if: startsWith(github.ref, 'refs/heads/preview/') && inputs.preview_draft != ''
+    name: 附加到预发布草稿
+    needs: [jobs_window, jobs_macos, preview_linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: packages
+      - name: 核对版本并上传，不发布草稿
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DRAFT_ID: ${{ inputs.preview_draft }}
+        run: |
+          set -euo pipefail
+          [[ "$DRAFT_ID" =~ ^[0-9]+$ ]]
+          tag=$(gh api "repos/$GH_REPO/releases/$DRAFT_ID" | jq -er --arg sha "$GITHUB_SHA" 'select(.draft and .prerelease and .target_commitish == $sha) | .tag_name')
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[A-Za-z0-9.-]+$ ]]
+          files=(QtEasyDesigner.exe QtEasyDesigner_MacOS.zip QtEasyDesigner-Linux-x86_64.tar.gz QtEasyDesigner-source.zip QtEasyDesigner-Login-Example.zip)
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$tag" "${files[@]}" SHA256SUMS.txt
 
   jobs4:
     if: github.ref == 'refs/heads/main'
